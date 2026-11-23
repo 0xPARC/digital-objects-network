@@ -14,6 +14,7 @@ members = [
     "libs/pod2utils",
     "libs/pexe",
     "libs/eth-clients",
+    "libs/don-state-proof",
     "libs/intro-pods/vdfpod",
     "libs/intro-pods/lt-eq-u256-pod",
     "devtools/beacon-shim",
