@@ -1,0 +1,20 @@
+[package]
+name = "groth16-check"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[dependencies]
+substrate-bn = "=0.6.0"
+
+[dev-dependencies]
+ark-bn254 = "0.5.0"
+ark-ff = "0.5.0"
+ark-groth16 = "0.5.0"
+ark-relations = "0.5.0"
+ark-snark = "0.5.0"
+ark-std = "0.5.0"
+ark-ec = "0.5.0"

@@ -1,0 +1,30 @@
+[package]
+name = "don-payload"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "don-payload"
+path = "src/main.rs"
+
+[dependencies]
+akita-params.workspace = true
+bincode.workspace = true
+jolt-crypto.workspace = true
+akita-planner.workspace = true
+common.workspace = true
+jolt-akita.workspace = true
+jolt-host.workspace = true
+jolt-inlines-keccak256 = { workspace = true, features = ["host"] }
+jolt-inlines-sha2 = { workspace = true, features = ["host"] }
+serde = { workspace = true, features = ["derive"] }
+jolt-openings.workspace = true
+jolt-program.workspace = true
+jolt-prover = { workspace = true, features = ["akita"] }
+jolt-verifier = { workspace = true, features = ["akita"] }
+jolt-witness.workspace = true
+postcard = { workspace = true, features = ["alloc", "use-std"] }
+tracer = { workspace = true, features = ["std"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true

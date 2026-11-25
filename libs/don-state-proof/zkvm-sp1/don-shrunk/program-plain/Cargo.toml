@@ -1,0 +1,11 @@
+[package]
+name = "don-shrunk-program-plain"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+don-state-proof = { path = "/home/user/git/digital-objects-network/libs/don-state-proof", default-features = false, features = ["guest"] }
+sp1-zkvm = "6.10.0"

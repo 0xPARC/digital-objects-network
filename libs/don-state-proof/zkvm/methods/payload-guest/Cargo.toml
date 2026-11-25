@@ -1,0 +1,16 @@
+[package]
+name = "payload-guest"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+bincode = "1.3.3"
+don-state-proof = { path = "../../..", default-features = false, features = ["guest"] }
+getrandom = { version = "0.2", features = ["custom"] }
+risc0-zkvm = { version = "3.1.0", default-features = false, features = ["std", "unstable", "getrandom"] }
+
+[profile.release]
+debug = 1
+lto = "thin"

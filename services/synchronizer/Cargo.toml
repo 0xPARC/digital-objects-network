@@ -37,5 +37,6 @@ pod2utils = { path = "../../libs/pod2utils" }
 wire-types = { workspace = true, features = ["chain"] }
 
 [dev-dependencies]
+don-state-proof = { path = "../../libs/don-state-proof" }
 payload = { path = "../../libs/payload", features = ["test-utils"] }
 tempfile = "3"

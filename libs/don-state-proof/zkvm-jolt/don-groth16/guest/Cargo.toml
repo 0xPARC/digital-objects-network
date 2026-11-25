@@ -1,0 +1,23 @@
+[package]
+name = "don-groth16-guest"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+guest = ["jolt/guest-std"]
+
+[dependencies]
+jolt = { package = "jolt-sdk", path = "../../../jolt-sdk", default-features = false }
+groth16-check = { path = "/home/user/git/digital-objects-network/libs/don-state-proof/groth16-check" }
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[[bin]]
+name = "don-groth16-guest"
+path = "src/main.rs"
+test = false
+bench = false

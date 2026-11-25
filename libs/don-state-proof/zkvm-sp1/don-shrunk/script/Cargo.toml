@@ -1,0 +1,13 @@
+[package]
+name = "don-shrunk-script"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+don-state-proof = { path = "/home/user/git/digital-objects-network/libs/don-state-proof" }
+sp1-sdk = "6.10.0"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[build-dependencies]
+sp1-build = "6.10.0"

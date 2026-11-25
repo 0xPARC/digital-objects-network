@@ -4,13 +4,31 @@ version = "0.1.0"
 edition = "2024"
 license.workspace = true
 
+[features]
+default = ["prover", "host"]
+# Computing KZG commitments and proofs; uses C code, so leave it out of zkVM guests.
+prover = ["dep:c-kzg"]
+# pod2 needs exactly one of its cache features: `host` for native builds, `guest` for zkVM guests,
+# which build with `default-features = false, features = ["guest"]`.
+host = ["pod2/disk_cache"]
+guest = ["pod2/mem_cache"]
+
 [dependencies]
 alloy-primitives = { workspace = true, features = ["serde", "rlp"] }
 alloy-rlp = "0.3.13"
 alloy-trie = { version = "0.9.5", default-features = false }
+anyhow = { workspace = true }
+bls12_381 = { version = "0.8.0", default-features = false, features = ["groups", "pairings", "alloc"] }
+c-kzg = { version = "2.1.6", optional = true }
+plonky2 = { workspace = true }
+# Same revision as the workspace's pod2, without its host-only cache feature.
+pod2 = { git = "https://github.com/0xPARC/pod2", rev = "331a1145a8a5679a63058953464969fb960d9955", default-features = false, features = ["backend_plonky2", "zk"] }
 serde = { workspace = true }
+serde_json = { workspace = true }
 sha2 = "0.10.9"
 thiserror = { workspace = true }
 
 [dev-dependencies]
-serde_json = { workspace = true }
+payload = { path = "../payload" }
+pod2utils = { path = "../pod2utils" }
+txlib = { path = "../txlib" }

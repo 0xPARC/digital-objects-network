@@ -1,0 +1,15 @@
+[package]
+name = "don-state-host"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+alloy-primitives = "1.5.7"
+anyhow = "1"
+bincode = "1.3.3"
+don-state-methods = { path = "../methods" }
+don-state-proof = { path = "../.." }
+pod2 = { git = "https://github.com/0xPARC/pod2", rev = "331a1145a8a5679a63058953464969fb960d9955", default-features = false, features = ["backend_plonky2", "disk_cache", "zk"] }
+risc0-zkvm = { version = "3.1.0", features = ["prove"] }
+serde = "1"
+serde_json = "1"

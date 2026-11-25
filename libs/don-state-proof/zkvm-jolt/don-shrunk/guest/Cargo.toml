@@ -1,0 +1,23 @@
+[package]
+name = "don-shrunk-guest"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+guest = ["jolt/guest-std", "jolt/random", "jolt/thread"]
+
+[dependencies]
+jolt = { package = "jolt-sdk", path = "../../../jolt-sdk", default-features = false }
+don-state-proof = { path = "/home/user/git/digital-objects-network/libs/don-state-proof", default-features = false, features = ["guest"] }
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[[bin]]
+name = "don-shrunk-guest"
+path = "src/main.rs"
+test = false
+bench = false

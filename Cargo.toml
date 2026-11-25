@@ -23,7 +23,7 @@ members = [
     "apps/bitcraft/discord-bot",
 ]
 resolver = "2"
-exclude = ["apps/bitcraft/src-tauri"]
+exclude = ["apps/bitcraft/src-tauri", "libs/don-state-proof/zkvm"]
 
 [workspace.package]
 license = "MIT"

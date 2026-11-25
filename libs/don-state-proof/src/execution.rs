@@ -1,12 +1,13 @@
-//! Gloas execution payload envelopes, the execution-layer block header they
-//! hash to, and the transaction fields read from that header's trie.
+//! Gloas execution payload envelopes, deserialized from the Beacon API JSON
+//! encoding, the execution block metadata they carry, and the transaction
+//! fields read from that block.
 
 use alloy_primitives::{Address, B256, Bytes, FixedBytes, U256, b256, keccak256};
 use alloy_rlp::{Encodable, Header};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::beacon::{BlsSignature, ExecutionRequests};
+use crate::blobs::BlobWithProof;
 use crate::json::{decimal_u256, quoted_u64};
 
 /// Keccak-256 of the RLP encoding of an empty list.
@@ -77,6 +78,59 @@ pub struct Withdrawal {
     pub address: Address,
     #[serde(with = "quoted_u64")]
     pub amount: u64,
+}
+
+pub type BlsPubkey = FixedBytes<48>;
+pub type BlsSignature = FixedBytes<96>;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExecutionRequests {
+    pub deposits: Vec<DepositRequest>,
+    pub withdrawals: Vec<WithdrawalRequest>,
+    pub consolidations: Vec<ConsolidationRequest>,
+    pub builder_deposits: Vec<BuilderDepositRequest>,
+    pub builder_exits: Vec<BuilderExitRequest>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DepositRequest {
+    pub pubkey: BlsPubkey,
+    pub withdrawal_credentials: B256,
+    #[serde(with = "quoted_u64")]
+    pub amount: u64,
+    pub signature: BlsSignature,
+    #[serde(with = "quoted_u64")]
+    pub index: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WithdrawalRequest {
+    pub source_address: Address,
+    pub validator_pubkey: BlsPubkey,
+    #[serde(with = "quoted_u64")]
+    pub amount: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConsolidationRequest {
+    pub source_address: Address,
+    pub source_pubkey: BlsPubkey,
+    pub target_pubkey: BlsPubkey,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BuilderDepositRequest {
+    pub pubkey: BlsPubkey,
+    pub withdrawal_credentials: B256,
+    #[serde(with = "quoted_u64")]
+    pub amount: u64,
+    pub signature: BlsSignature,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BuilderExitRequest {
+    pub source_address: Address,
+    pub pubkey: BlsPubkey,
 }
 
 impl Withdrawal {
@@ -203,12 +257,78 @@ pub fn requests_hash(requests: &ExecutionRequests) -> B256 {
     B256::from_slice(&outer.finalize())
 }
 
-impl ExecutionPayloadEnvelope {
-    /// RLP encoding of the execution-layer block header for this payload;
-    /// its keccak-256 is the payload's block hash.
-    pub fn execution_header_rlp(&self) -> Bytes {
-        let payload = &self.payload;
-        let transactions_root = ordered_trie_root(&payload.transactions);
+/// The fields of an execution block header, with the block's transactions
+/// in place of their trie root. Fields that every post-merge header fixes
+/// (ommers hash, difficulty, nonce) are left out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockMetadata {
+    pub parent_hash: B256,
+    pub fee_recipient: Address,
+    pub state_root: B256,
+    pub receipts_root: B256,
+    pub logs_bloom: FixedBytes<256>,
+    pub block_number: u64,
+    pub gas_limit: u64,
+    pub gas_used: u64,
+    pub timestamp: u64,
+    pub extra_data: Bytes,
+    pub prev_randao: B256,
+    pub base_fee_per_gas: U256,
+    pub withdrawals_root: B256,
+    pub blob_gas_used: u64,
+    pub excess_blob_gas: u64,
+    pub parent_beacon_block_root: B256,
+    pub requests_hash: B256,
+    pub block_access_list_hash: B256,
+    pub slot_number: u64,
+    /// EIP-2718 encoded transactions, in block order.
+    pub transactions: Vec<Bytes>,
+    /// The blobs of the transactions to one destination, in the order their
+    /// versioned hashes appear across those transactions.
+    pub blobs: Vec<BlobWithProof>,
+}
+
+impl BlockMetadata {
+    /// RLP encoding of the block header, whose keccak-256 is the block hash.
+    pub fn header_rlp(&self, transactions_root: B256) -> Bytes {
+        let difficulty = U256::ZERO;
+        let nonce = FixedBytes::<8>::ZERO;
+        let mut out = Vec::new();
+        encode_list(
+            &[
+                &self.parent_hash,
+                &EMPTY_OMMERS_HASH,
+                &self.fee_recipient,
+                &self.state_root,
+                &transactions_root,
+                &self.receipts_root,
+                &self.logs_bloom,
+                &difficulty,
+                &self.block_number,
+                &self.gas_limit,
+                &self.gas_used,
+                &self.timestamp,
+                &self.extra_data,
+                &self.prev_randao,
+                &nonce,
+                &self.base_fee_per_gas,
+                &self.withdrawals_root,
+                &self.blob_gas_used,
+                &self.excess_blob_gas,
+                &self.parent_beacon_block_root,
+                &self.requests_hash,
+                &self.block_access_list_hash,
+                &self.slot_number,
+            ],
+            &mut out,
+        );
+        out.into()
+    }
+}
+
+impl BlockMetadata {
+    pub fn from_envelope(envelope: &ExecutionPayloadEnvelope, blobs: Vec<BlobWithProof>) -> Self {
+        let payload = &envelope.payload;
         let withdrawals_root = ordered_trie_root(
             &payload
                 .withdrawals
@@ -220,41 +340,29 @@ impl ExecutionPayloadEnvelope {
                 })
                 .collect::<Vec<_>>(),
         );
-        let requests_hash = requests_hash(&self.execution_requests);
-        let block_access_list_hash = keccak256(&payload.block_access_list);
-        let difficulty = U256::ZERO;
-        let nonce = FixedBytes::<8>::ZERO;
-
-        let mut out = Vec::new();
-        encode_list(
-            &[
-                &payload.parent_hash,
-                &EMPTY_OMMERS_HASH,
-                &payload.fee_recipient,
-                &payload.state_root,
-                &transactions_root,
-                &payload.receipts_root,
-                &payload.logs_bloom,
-                &difficulty,
-                &payload.block_number,
-                &payload.gas_limit,
-                &payload.gas_used,
-                &payload.timestamp,
-                &payload.extra_data,
-                &payload.prev_randao,
-                &nonce,
-                &payload.base_fee_per_gas,
-                &withdrawals_root,
-                &payload.blob_gas_used,
-                &payload.excess_blob_gas,
-                &self.parent_beacon_block_root,
-                &requests_hash,
-                &block_access_list_hash,
-                &payload.slot_number,
-            ],
-            &mut out,
-        );
-        out.into()
+        Self {
+            parent_hash: payload.parent_hash,
+            fee_recipient: payload.fee_recipient,
+            state_root: payload.state_root,
+            receipts_root: payload.receipts_root,
+            logs_bloom: payload.logs_bloom,
+            block_number: payload.block_number,
+            gas_limit: payload.gas_limit,
+            gas_used: payload.gas_used,
+            timestamp: payload.timestamp,
+            extra_data: payload.extra_data.clone(),
+            prev_randao: payload.prev_randao,
+            base_fee_per_gas: payload.base_fee_per_gas,
+            withdrawals_root,
+            blob_gas_used: payload.blob_gas_used,
+            excess_blob_gas: payload.excess_blob_gas,
+            parent_beacon_block_root: envelope.parent_beacon_block_root,
+            requests_hash: requests_hash(&envelope.execution_requests),
+            block_access_list_hash: keccak256(&payload.block_access_list),
+            slot_number: payload.slot_number,
+            transactions: payload.transactions.clone(),
+            blobs,
+        }
     }
 }
 
@@ -353,16 +461,6 @@ fn rlp_list_prefix(encoded: &[u8], count: usize) -> Result<Vec<RlpItem<'_>>, Dec
         });
     }
     Ok(items)
-}
-
-const HEADER_TRANSACTIONS_ROOT_INDEX: usize = 4;
-
-/// Reads the transactions root out of an RLP-encoded execution block header.
-pub fn header_transactions_root(header_rlp: &[u8]) -> Result<B256, DecodeError> {
-    let items = rlp_list_prefix(header_rlp, HEADER_TRANSACTIONS_ROOT_INDEX + 1)?;
-    Ok(B256::from_slice(
-        items[HEADER_TRANSACTIONS_ROOT_INDEX].fixed_string(32)?,
-    ))
 }
 
 /// Where a transaction sends its call.

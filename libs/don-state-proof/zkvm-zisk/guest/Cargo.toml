@@ -1,0 +1,11 @@
+[package]
+name = "don-payload-guest"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ziskos = { git = "https://github.com/0xPolygonHermez/zisk.git", tag = "v1.4.0-alpha" }
+don-state-proof = { path = "/home/user/git/digital-objects-network/libs/don-state-proof", default-features = false, features = ["guest"] }
+plonky2 = { git = "https://github.com/0xPARC/plonky2.git", rev = "60e32369b7b5c8f0ff1e44265005f7c3c3a0a04b" }
+
+[workspace]

@@ -1,0 +1,10 @@
+[package]
+name = "don-state-methods"
+version = "0.1.0"
+edition = "2024"
+
+[build-dependencies]
+risc0-build = "3.0.7"
+
+[package.metadata.risc0]
+methods = ["guest", "payload-guest", "shrunk-guest", "shrunk-guest-plain", "groth16-guest", "groth16-guest-plain"]

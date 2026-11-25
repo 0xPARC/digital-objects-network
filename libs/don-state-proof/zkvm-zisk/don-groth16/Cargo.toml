@@ -1,0 +1,14 @@
+[package]
+name = "don-groth16-guest"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+groth16-check = { path = "/home/user/git/digital-objects-network/libs/don-state-proof/groth16-check" }
+ziskos = { git = "https://github.com/0xPolygonHermez/zisk.git", tag = "v1.4.0-alpha" }
+
+[workspace]
+
+# ZisK's BN254 precompiles.
+[patch.crates-io]
+substrate-bn = { git = "https://github.com/0xPolygonHermez/zisk-patch-bn", package = "substrate-bn", tag = "patch-0.6.0-zisk-1.4.0" }

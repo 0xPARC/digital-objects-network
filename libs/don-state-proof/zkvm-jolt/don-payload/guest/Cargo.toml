@@ -1,0 +1,24 @@
+[package]
+name = "don-payload-guest"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+guest = ["jolt/guest-std", "jolt/random", "jolt/thread"]
+
+[dependencies]
+jolt = { package = "jolt-sdk", path = "../../../jolt-sdk", default-features = false }
+don-state-proof = { path = "/home/user/git/digital-objects-network/libs/don-state-proof", default-features = false, features = ["guest"] }
+plonky2 = { git = "https://github.com/0xPARC/plonky2.git", rev = "60e32369b7b5c8f0ff1e44265005f7c3c3a0a04b" }
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[[bin]]
+name = "don-payload-guest"
+path = "src/main.rs"
+test = false
+bench = false

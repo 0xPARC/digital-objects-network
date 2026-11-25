@@ -1,0 +1,13 @@
+[package]
+name = "don-payload-dory"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+bincode.workspace = true
+jolt-inlines-keccak256 = { workspace = true, features = ["host"] }
+jolt-sdk = { workspace = true, features = ["host"] }
+serde = { workspace = true, features = ["derive"] }
+postcard = { workspace = true, features = ["alloc", "use-std"] }
+tracing-subscriber.workspace = true

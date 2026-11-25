@@ -687,4 +687,165 @@ mod tests {
         assert_eq!(derived.state.metadata.created_count, 1);
         assert_eq!(derived.created_added.get(&obj), Some(&0));
     }
+
+    /// The zkVM-oriented derivation in `don-state-proof` must reach the same
+    /// state as this state machine, block after block, accepting and rejecting
+    /// the same blobs.
+    #[test]
+    fn matches_the_don_state_proof_derivation() {
+        use don_state_proof::state::{self as zk_state, payload::DonPayload, BlobOutcome};
+        use pod2::middleware::db::mem::MemDB;
+
+        struct BlobSpec {
+            grounding_block: Option<usize>,
+            nullifiers: Vec<i64>,
+            created: Vec<i64>,
+        }
+        let blob = |grounding_block, nullifiers: &[i64], created: &[i64]| BlobSpec {
+            grounding_block,
+            nullifiers: nullifiers.to_vec(),
+            created: created.to_vec(),
+        };
+        let blocks: Vec<(u64, Vec<BlobSpec>)> = vec![
+            (100, vec![blob(None, &[1], &[2])]),
+            (
+                101,
+                vec![
+                    blob(Some(0), &[1, 2], &[10, 11]),
+                    blob(Some(0), &[3], &[10]),
+                    blob(Some(0), &[1], &[12]),
+                    blob(Some(0), &[4, 4], &[13]),
+                    blob(Some(0), &[5], &[14, 14]),
+                    blob(Some(0), &[6], &[15]),
+                ],
+            ),
+            (102, vec![]),
+            (
+                101 + MAX_STATE_ROOT_AGE_BLOCKS as u64,
+                vec![blob(Some(0), &[7], &[16]), blob(Some(2), &[7], &[16])],
+            ),
+        ];
+
+        let (sm, _containers, _dir) = make_sm();
+        let proof_db = MemDB::new();
+        let mut sync_states: Vec<DonState> = Vec::new();
+        let mut proof_states: Vec<zk_state::ChainState> = Vec::new();
+        let mut created_index: HashMap<Hash, i64> = HashMap::new();
+
+        for (slot, (number, specs)) in blocks.iter().enumerate() {
+            let block_hash = B256::left_padding_from(&number.to_be_bytes());
+            let sync_block = ExecutionBlock {
+                number: *number,
+                timestamp: number * 12,
+                hash: block_hash,
+            };
+            let grounding_root = |spec: &BlobSpec| match spec.grounding_block {
+                Some(index) => sync_states[index].metadata.state_root,
+                None => unique_hash(-7),
+            };
+            let payloads: Vec<DonPayload> = specs
+                .iter()
+                .map(|spec| DonPayload {
+                    tx_final: unique_hash(-1),
+                    state_root: grounding_root(spec),
+                    nullifiers: spec.nullifiers.iter().copied().map(unique_hash).collect(),
+                    created: spec.created.iter().copied().map(unique_hash).collect(),
+                })
+                .collect();
+
+            let target_tx = TargetTx {
+                blobs: payloads
+                    .iter()
+                    .enumerate()
+                    .map(|(index, payload)| {
+                        Some((
+                            index as u32,
+                            mock_txn_bytes(
+                                payload.tx_final,
+                                &payload.nullifiers,
+                                &payload.created,
+                                payload.state_root,
+                            ),
+                        ))
+                    })
+                    .collect(),
+                status: TxStatus {
+                    blobs: payloads.iter().map(|_| BlobStatus::default()).collect(),
+                    ..Default::default()
+                },
+            };
+            let mut parsed = sm.parse_blobs(vec![target_tx], slot as u32, *number);
+            let recent_state_roots: Vec<(Hash, i64)> = sync_states
+                .iter()
+                .map(|state| {
+                    (
+                        state.metadata.state_root,
+                        state.metadata.block.number as i64,
+                    )
+                })
+                .collect();
+            let derived = sm
+                .derive_slot_state(
+                    sync_states.last().copied(),
+                    recent_state_roots,
+                    slot as u32,
+                    sync_block,
+                    &mut parsed,
+                    &created_index,
+                )
+                .unwrap();
+            created_index.extend(derived.created_added.iter());
+            let sync_applied: Vec<bool> = parsed[0]
+                .status
+                .blobs
+                .iter()
+                .map(|status| status.error.is_none())
+                .collect();
+
+            let proof_block = zk_state::ExecutionBlock {
+                number: *number,
+                timestamp: number * 12,
+                hash: block_hash,
+                parent_hash: proof_states
+                    .last()
+                    .map_or(B256::ZERO, |state| state.block_hash),
+            };
+            let (proof_state, outcomes) = zk_state::apply_block(
+                proof_states.last(),
+                &proof_block,
+                payloads.into_iter().map(Some),
+                &proof_db,
+            )
+            .unwrap();
+            let proof_applied: Vec<bool> = outcomes
+                .iter()
+                .map(|outcome| *outcome == BlobOutcome::Applied)
+                .collect();
+
+            let state = derived.state;
+            assert_eq!(proof_applied, sync_applied, "block {number}");
+            assert_eq!(
+                proof_state.state_root, state.metadata.state_root,
+                "block {number}"
+            );
+            assert_eq!(proof_state.created_root, state.roots.created);
+            assert_eq!(proof_state.nullifiers_root, state.roots.nullifiers);
+            assert_eq!(
+                proof_state.prior_state_history_root,
+                state.roots.prior_state_history
+            );
+            assert_eq!(
+                proof_state.state_history_root,
+                state.roots.next_state_history
+            );
+            assert_eq!(proof_state.created_count, state.metadata.created_count);
+            assert_eq!(proof_state.nullifier_count, state.metadata.nullifier_count);
+            assert_eq!(
+                proof_state.state_root_count,
+                state.metadata.state_root_count
+            );
+            sync_states.push(state);
+            proof_states.push(proof_state);
+        }
+    }
 }

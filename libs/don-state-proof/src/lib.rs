@@ -1,10 +1,11 @@
-//! Proofs that an execution payload is canonical as of a Gloas beacon block,
-//! and that the payload holds a given list of transactions.
+//! The blobs an execution block sends to an address, the block hash that
+//! commits to them, and the DON state they produce.
 
-pub mod beacon;
+pub mod blobs;
 pub mod execution;
 mod json;
-pub mod proof;
-pub mod ssz;
+pub mod kzg;
+pub mod state;
 
-pub use proof::{CanonicalPayloadProof, ProofError, TransactionsProof, VerifiedExecutionHeader};
+pub use blobs::{BlobWithProof, BlobsError, BlockBlobs, blobs_sent_to};
+pub use execution::BlockMetadata;
