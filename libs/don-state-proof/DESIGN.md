@@ -329,6 +329,49 @@ The precompile's own table rows are not in the instruction count. Core proving d
 prover reached 22.9 GB with SP1's default worker pools and 24.0 GB with every `SP1_WORKER_*` pool set to 1, within
 30 s, before finishing a shard.
 
+**Small-keccak on a GPU.** The machine was a RunPod pod with a 2g.48gb MIG slice of an RTX PRO 6000 Blackwell
+(sm_120, 48 GB VRAM), CUDA 13.2, 94 GB RAM and about 14 CPUs. The guests and inputs are the same as above:
+
+| zkVM | Output | Proving | Proof size | Host peak RAM | One-time cost |
+|---|---|---|---|---|---|
+| RISC Zero 3.1 (`cuda` feature) | composite receipt, 26 segments | 37.9 s (CPU: 17 min 28 s) | 7,533,348 B | 0.9 GB | -- |
+| ZisK 1.4.0-alpha (`cargo-zisk-gpu prove -g`) | aggregated `vadcop_final` STARK | 13.0 s | 412,800 B | 21.0 GB | 18.5 min setup (43.9 GB RAM); 6.2 min prover start |
+| SP1 6.10.0 (`cuda` feature, `sp1-gpu-server`) | core (shards) | 3.7 s | 5,971,176 B | 16.4 GB | 9 s setup |
+| SP1 6.10.0 | compressed (one proof) | 5.8 s | 1,272,570 B | 17.2 GB | 9 s setup |
+
+Details for each row:
+- **ZisK's 13.0 s:**
+  - execution: 0.2 s;
+  - 16 inner proofs: 9.9 s;
+  - final aggregation: 2.0 s.
+- **ZisK's setup** builds the guest-independent constant trees of the proving key, which add more than 30 GB on
+  disk. Prover start loads them and rebuilds them on the GPU.
+- **SP1's RAM** is that of `sp1-gpu-server`. This is a prebuilt release binary that the SDK downloads; it needs
+  the CUDA 12 runtime.
+
+**Groth16 verification on the same GPU.** Each zkVM proves the verification of the Groth16 fixture
+(`groth16-check`), with its own BN254 acceleration and no final SNARK wrap. SP1's guest uses
+`sp1-patches/bn` (tag `patch-0.6.0-sp1-6.10.0-substrate-bn-r1`); it takes 4.26 M instructions and 133 K BN254
+precompile calls, against 70.8 M instructions in software.
+
+| zkVM | Trace | Proving | Proof size | Host peak RAM |
+|---|---|---|---|---|
+| RISC Zero 3.1 | 46.3 M cycles, 45 segments | composite 55.1 s, then succinct recursion 27.3 s (82.3 s total) | 12,615,916 B, then 222,668 B | 0.8 GB |
+| ZisK 1.4.0-alpha | 0.80 M steps (cost 481 M) | 10.4 s, aggregated `vadcop_final` | 412,800 B | 20.4 GB |
+| SP1 6.10.0 | 4.26 M instructions | core 4.0 s; compressed 4.7 s | 7,215,498 B; 1,272,570 B | 14.0 GB; 14.5 GB |
+
+Comparing single-proof outputs with the small-keccak workload: SP1 compressed goes from 5.8 s to 4.7 s, ZisK from
+13.0 s to 10.4 s, and RISC Zero's composite plus recursion from 54.9 s to 82.3 s.
+
+None of these outputs is a SNARK. Wrapping them into one, on the same pod:
+
+| zkVM | SNARK | Result |
+|---|---|---|
+| SP1 6.10.0 | Groth16 | 91.8 s in total, 1,695 B. Of that, 60.7 s is the gnark proof (on the CPU, `acceleration=none`) and 19 s is loading the circuit (16.0 M constraints). The GPU server peaks at 37.5 GB. |
+| SP1 6.10.0 | PLONK | 695.6 s in total, including the first download of the circuit; the gnark proof alone is 597.6 s for 27.6 M constraints. 4,071 B. The GPU server peaks at 75.9 GB. |
+| RISC Zero 3.1 | Groth16 | Recursion into one succinct receipt: 16.4 s, 222,668 B, after a 38.5 s composite. The CUDA Groth16 wrap (`risc0-groth16` 0.2.0, sppark built with CUDA 13.2) then aborts with `cudaStreamSynchronize ... an illegal memory access`, every time. Its other path needs docker. |
+| ZisK 1.4.0-alpha | pilfflonk | Not obtained. `prove --pilfflonk` and `wrap -g` segfault in `cudaMemcpy` while loading the SNARK key's `recursivef` setup onto the GPU. `wrap` on the CPU gets past that, then refuses: `the final SNARK's key is not of the recursivef this run proves`. This happens with the published key (`zisk-provingkey-pilfflonk-1.4.0-alpha`). |
+
 The plonky2 verifier dominates. Decompressing the proof costs as much as verifying it, so supplying the decompressed
 proof would roughly halve that, as long as the guest still binds it to the blob's bytes. The rest of the 744 M is
 mostly the software pairing in the KZG check and the SHA-256 and keccak hashing, none of which uses RISC Zero's
