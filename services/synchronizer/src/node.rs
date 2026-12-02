@@ -171,11 +171,17 @@ impl Node {
         block_kzg_blob_commitments: &[(B256, KzgCommitment)],
         versioned_hashes: &[B256],
     ) -> Result<HashMap<B256, HeapBlob>> {
+        // Several transactions may carry the same blob, and the response holds one blob
+        // per distinct hash.
+        let mut unique_hashes = versioned_hashes.to_vec();
+        unique_hashes.sort();
+        unique_hashes.dedup();
+
         let what = format!("archived blobs of slot {slot}");
-        let mut blobs = fetch_once_available(self.config.availability_polling, &what, || async {
+        let blobs = fetch_once_available(self.config.availability_polling, &what, || async {
             match self
                 .archiver_cli
-                .get_blobs((*beacon_block_root).into(), versioned_hashes)
+                .get_blobs((*beacon_block_root).into(), &unique_hashes)
                 .await
             {
                 Ok(blobs) => Ok(Some(blobs)),
@@ -184,29 +190,13 @@ impl Node {
             }
         })
         .await?;
-
-        if blobs.len() != versioned_hashes.len() {
-            return Err(anyhow!(
-                "Fetched {} blobs, but got {}",
-                versioned_hashes.len(),
-                blobs.len()
-            ));
-        }
         debug!(
             slot,
             blob_count = blobs.len(),
             "Fetched blobs from archiver"
         );
 
-        blobs.reverse();
-        let mut blob_map = HashMap::new();
-        for (vh, _) in block_kzg_blob_commitments {
-            if versioned_hashes.contains(vh) {
-                blob_map.insert(*vh, blobs.pop().expect("not empty"));
-            }
-        }
-
-        Ok(blob_map)
+        pair_blobs_with_hashes(block_kzg_blob_commitments, &unique_hashes, blobs)
     }
 
     pub(crate) async fn get_beacon_block(&self, beacon_block_root: B256) -> Result<Block> {
@@ -527,5 +517,84 @@ impl Node {
                 &processed.tx_statuses,
             )
             .await
+    }
+}
+
+/// Match the archiver's blobs to their versioned hashes. `unique_hashes` must be free of
+/// duplicates, and `blobs` holds one blob per hash, ordered by the hash's first position
+/// in the block.
+fn pair_blobs_with_hashes(
+    block_kzg_blob_commitments: &[(B256, KzgCommitment)],
+    unique_hashes: &[B256],
+    blobs: Vec<HeapBlob>,
+) -> Result<HashMap<B256, HeapBlob>> {
+    if blobs.len() != unique_hashes.len() {
+        return Err(anyhow!(
+            "Requested {} blobs, but got {}",
+            unique_hashes.len(),
+            blobs.len()
+        ));
+    }
+
+    let mut blobs_in_block_order = blobs.into_iter();
+    let mut blob_map = HashMap::with_capacity(unique_hashes.len());
+    for (vh, _) in block_kzg_blob_commitments {
+        if unique_hashes.contains(vh) && !blob_map.contains_key(vh) {
+            let blob = blobs_in_block_order
+                .next()
+                .ok_or_else(|| anyhow!("Requested blob {vh} is missing from the block"))?;
+            blob_map.insert(*vh, blob);
+        }
+    }
+    if blob_map.len() != unique_hashes.len() {
+        return Err(anyhow!(
+            "{} requested blobs are not committed in the block",
+            unique_hashes.len() - blob_map.len()
+        ));
+    }
+
+    Ok(blob_map)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn blob_with_marker(marker: u8) -> HeapBlob {
+        let mut bytes = vec![0u8; alloy::eips::eip4844::BYTES_PER_BLOB];
+        bytes[0] = marker;
+        HeapBlob::new(&bytes).unwrap()
+    }
+
+    fn commitment_with_hash(byte: u8) -> (B256, KzgCommitment) {
+        (B256::repeat_byte(byte), KzgCommitment::default())
+    }
+
+    #[test]
+    fn shared_blobs_pair_once_in_block_order() {
+        let commitments = [
+            commitment_with_hash(3),
+            commitment_with_hash(9),
+            commitment_with_hash(1),
+            commitment_with_hash(3),
+        ];
+        let mut unique_hashes = vec![B256::repeat_byte(1), B256::repeat_byte(3)];
+        unique_hashes.sort();
+        let blobs = vec![blob_with_marker(3), blob_with_marker(1)];
+
+        let blob_map = pair_blobs_with_hashes(&commitments, &unique_hashes, blobs).unwrap();
+
+        assert_eq!(blob_map.len(), 2);
+        assert_eq!(blob_map[&B256::repeat_byte(3)].inner()[0], 3);
+        assert_eq!(blob_map[&B256::repeat_byte(1)].inner()[0], 1);
+    }
+
+    #[test]
+    fn blob_count_mismatch_is_an_error() {
+        let commitments = [commitment_with_hash(1), commitment_with_hash(2)];
+        let unique_hashes = vec![B256::repeat_byte(1), B256::repeat_byte(2)];
+        let blobs = vec![blob_with_marker(1)];
+
+        assert!(pair_blobs_with_hashes(&commitments, &unique_hashes, blobs).is_err());
     }
 }
