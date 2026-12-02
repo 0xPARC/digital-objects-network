@@ -163,8 +163,10 @@ impl PayloadProof {
             .expect("vec write");
     }
     pub fn from_bytes(bytes: &[u8], common_data: &CommonCircuitData) -> Result<(Self, usize)> {
-        let proof_type = ProofType::from_byte(&bytes[0])?;
-        let bytes = &bytes[1..];
+        let (type_byte, bytes) = bytes
+            .split_first()
+            .ok_or_else(|| anyhow!("payload is missing the proof type"))?;
+        let proof_type = ProofType::from_byte(type_byte)?;
         let (proof, len): (Self, usize) = match proof_type {
             ProofType::Plonky2 => {
                 let mut buffer = Buffer::new(bytes);
