@@ -1,13 +1,13 @@
 use std::io::{Read, Write};
 
-use anyhow::{Result, anyhow};
+use anyhow::{anyhow, Result};
 use plonky2::{
     field::types::{Field, Field64, PrimeField64},
     plonk::proof::CompressedProof,
     util::serialization::Buffer,
 };
 use pod2::middleware::{
-    C, CommonCircuitData, CustomPredicateRef, D, F, Hash, Statement, Value, containers::Set,
+    containers::Set, CommonCircuitData, CustomPredicateRef, Hash, Statement, Value, C, D, F,
 };
 use txlib::Tx;
 
@@ -163,8 +163,10 @@ impl PayloadProof {
             .expect("vec write");
     }
     pub fn from_bytes(bytes: &[u8], common_data: &CommonCircuitData) -> Result<(Self, usize)> {
-        let proof_type = ProofType::from_byte(&bytes[0])?;
-        let bytes = &bytes[1..];
+        let (type_byte, bytes) = bytes
+            .split_first()
+            .ok_or_else(|| anyhow!("payload is missing the proof type"))?;
+        let proof_type = ProofType::from_byte(type_byte)?;
         let (proof, len): (Self, usize) = match proof_type {
             ProofType::Plonky2 => {
                 let mut buffer = Buffer::new(bytes);
@@ -226,17 +228,17 @@ mod tests {
     use pod2::{
         backends::plonky2::{
             basetypes::DEFAULT_VD_SET,
-            mainpod::{Prover, public_inputs},
+            mainpod::{public_inputs, Prover},
         },
         frontend::{MainPodBuilder, Operation},
         middleware::{
-            Params, Statement, Value,
             containers::{Array, Set},
+            Params, Statement, Value,
         },
     };
 
     use super::*;
-    use crate::shrink::{ShrunkMainPodSetup, shrink_compress_pod};
+    use crate::shrink::{shrink_compress_pod, ShrunkMainPodSetup};
 
     #[test]
     fn test_payload_roundtrip() {
