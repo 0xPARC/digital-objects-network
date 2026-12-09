@@ -13,6 +13,7 @@ use pod2::{
         VerifierCircuitData, containers::Array,
     },
 };
+use std::panic::{self, AssertUnwindSafe};
 
 /// Decodes and validates a raw blob payload.
 ///
@@ -141,10 +142,7 @@ impl ProofParser {
             .verify(proof)
             .map_err(|e| anyhow!("proof verification failed: {e}"))
     }
-}
-
-impl BlobParser for ProofParser {
-    fn parse_blob(&self, blob_bytes: &[u8]) -> Result<Option<Payload>> {
+    fn _parse_blob(&self, blob_bytes: &[u8]) -> Result<Option<Payload>> {
         // 1. Decode payload using payload::payload; return None if not our format.
         let payload = match Payload::from_bytes(blob_bytes, &self.common_circuit_data) {
             Ok(p) => p,
@@ -160,6 +158,24 @@ impl BlobParser for ProofParser {
         self.verify_shrunk_main_pod(payload.proof.clone(), statement)?;
 
         Ok(Some(payload))
+    }
+}
+
+impl BlobParser for ProofParser {
+    fn parse_blob(&self, blob_bytes: &[u8]) -> Result<Option<Payload>> {
+        // Ideally parsing the blob doesn't panic, but we may have cases we didn't consider which
+        // do panic (we've had a few in the past).  To protect against a DoS if such cases exists,
+        // we catch the panic here.
+        panic::catch_unwind(AssertUnwindSafe(|| self._parse_blob(blob_bytes)))
+            .map_err(|e| {
+                let msg = e
+                    .downcast_ref::<String>()
+                    .map(String::as_str)
+                    .or_else(|| e.downcast_ref::<&str>().copied())
+                    .unwrap_or("non-string panic payload");
+                anyhow::anyhow!("parse_blob panic: {msg}")
+            })
+            .flatten()
     }
 }
 
