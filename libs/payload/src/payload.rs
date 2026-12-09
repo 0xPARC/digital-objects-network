@@ -238,7 +238,44 @@ mod tests {
     };
 
     use super::*;
-    use crate::shrink::{ShrunkMainPodSetup, shrink_compress_pod};
+    use crate::shrink::{
+        ShrunkMainPodSetup, cache_get_shrunk_main_pod_circuit_data, shrink_compress_pod,
+    };
+
+    fn common_data() -> CommonCircuitData {
+        let (common_data, _) = &*cache_get_shrunk_main_pod_circuit_data(&Params::default());
+        (**common_data).clone()
+    }
+
+    /// Payloads come from public blobs and from unauthenticated relayer requests,
+    /// so truncated input must be an error, never a panic. The proof type byte used
+    /// to be read with `bytes[0]`, which panicked on a payload that ends right
+    /// after the magic.
+    #[test]
+    fn test_from_bytes_rejects_truncated_input() {
+        let common_data = common_data();
+        let magic = PAYLOAD_MAGIC.to_le_bytes();
+        let cases: [(&str, Vec<u8>); 4] = [
+            ("empty", vec![]),
+            ("half the magic", magic[..1].to_vec()),
+            ("magic only", magic.to_vec()),
+            (
+                "magic and an unknown proof type",
+                [&magic[..], &[0xff]].concat(),
+            ),
+        ];
+        for (name, bytes) in cases {
+            assert!(
+                Payload::from_bytes(&bytes, &common_data).is_err(),
+                "{name}: expected an error"
+            );
+        }
+    }
+
+    #[test]
+    fn test_proof_from_bytes_rejects_empty_input() {
+        assert!(PayloadProof::from_bytes(&[], &common_data()).is_err());
+    }
 
     #[test]
     fn test_payload_roundtrip() {
