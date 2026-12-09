@@ -27,3 +27,6 @@ payload = { path = "../../libs/payload" }
 eth-clients = { path = "../../libs/eth-clients" }
 wire-types = { workspace = true }
 itertools = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

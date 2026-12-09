@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use alloy::eips::eip4844::HeapBlob;
@@ -474,21 +475,33 @@ impl Node {
         block_kzg_blob_commitments: &[(B256, KzgCommitment)],
         versioned_hashes: &[B256],
     ) -> Result<Vec<(usize, B256, HeapBlob)>> {
-        let blobs = self
+        let mut known = HashMap::new();
+        for (index, hash, blob) in self
             .store
             .load_blobs_disk(&beacon_block_header.root)
-            .await?;
-        let mut result = Vec::new();
-        let mut missing_vhs = Vec::new();
-        for vh in versioned_hashes {
-            if let Some((index, vh, blob)) = blobs.iter().find(|(_, vh0, _)| vh0 == vh) {
-                result.push((*index, *vh, blob.clone()));
-            } else {
-                missing_vhs.push(*vh);
-            }
+            .await?
+        {
+            known.entry(hash).or_insert((index, blob));
         }
-        let mut missing_blobs = Vec::new();
-        if !missing_vhs.is_empty() {
+        let mut missing = versioned_hashes
+            .iter()
+            .copied()
+            .filter(|hash| !known.contains_key(hash))
+            .collect::<HashSet<_>>();
+        let missing_indices = block_kzg_blob_commitments
+            .iter()
+            .enumerate()
+            .filter_map(|(index, (hash, _))| missing.remove(hash).then_some((index, *hash)))
+            .collect::<Vec<_>>();
+        anyhow::ensure!(
+            missing.is_empty(),
+            "requested blob hash is absent from block commitments"
+        );
+        if !missing_indices.is_empty() {
+            let missing_vhs = missing_indices
+                .iter()
+                .map(|(_, hash)| *hash)
+                .collect::<Vec<_>>();
             let what = format!("blobs of block {}", beacon_block_header.root);
             let blobs = fetch_once_available(AvailabilityPolling::default(), &what, || async {
                 match self
@@ -502,20 +515,32 @@ impl Node {
                 }
             })
             .await?;
-            assert_eq!(blobs.len(), missing_vhs.len());
+            anyhow::ensure!(
+                blobs.len() == missing_indices.len(),
+                "fetched {} blobs, expected {}",
+                blobs.len(),
+                missing_indices.len()
+            );
             debug!("got {} blobs from beacon_cli", blobs.len());
-            for (vh, blob) in zip_eq(missing_vhs, blobs) {
-                let index = block_kzg_blob_commitments
-                    .iter()
-                    .position(|(vh0, _)| *vh0 == vh)
-                    .unwrap();
-                missing_blobs.push((index, vh, blob));
-            }
+            let missing_blobs = zip_eq(missing_indices, blobs)
+                .map(|((index, hash), blob)| (index, hash, blob))
+                .collect::<Vec<_>>();
             self.store
                 .store_blobs_disk(beacon_block_header, &missing_blobs)
                 .await?;
-            result.extend(missing_blobs);
+            for (index, hash, blob) in missing_blobs {
+                known.insert(hash, (index, blob));
+            }
         }
-        Ok(result)
+        Ok(versioned_hashes
+            .iter()
+            .map(|hash| {
+                let (index, blob) = &known[hash];
+                (*index, *hash, blob.clone())
+            })
+            .collect())
     }
 }
+#[cfg(test)]
+#[path = "beacon_blob_tests.rs"]
+mod beacon_blob_tests;
